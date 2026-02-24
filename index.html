@@ -92,7 +92,7 @@
   <h1>Real-Debrid</h1>
   <div id="indicator">...</div>
   <button id="refresh-btn" class="btn" onclick="checkStatus()">Refresh</button>
-  <button id="mark-free-btn" class="btn" onclick="markFree()">Mark as Free</button>
+  <button id="mark-free-btn" class="btn" onclick="markFree()">Finished Watching</button>
   <span id="last-updated"></span>
 
   <!-- Inline base64 beep so it works without a network dependency -->
@@ -151,7 +151,7 @@
         await fetch(WORKER_URL, { method: "POST" });
         await checkStatus();
       } finally {
-        btn.textContent = "Mark as Free";
+        btn.textContent = "Finished Watching";
         btn.disabled = false;
       }
     }
