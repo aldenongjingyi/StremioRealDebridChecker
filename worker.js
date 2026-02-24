@@ -35,7 +35,10 @@ export default {
     // We keep last_download_id so the next poll doesn't mistake the same
     // download link for a new stream and immediately flip back to IN USE.
     if (request.method === "POST" && env.RD_KV) {
-      await env.RD_KV.delete("stream_started_at");
+      await Promise.all([
+        env.RD_KV.delete("stream_started_at"),
+        env.RD_KV.delete("last_download_generated"),
+      ]);
       return new Response(JSON.stringify({ cleared: true }), { headers: corsHeaders });
     }
 
@@ -68,20 +71,26 @@ export default {
         const latest = downloads[0];
 
         if (latest) {
-          const [storedId, streamStartedAt] = await Promise.all([
+          const [storedId, storedGenerated, streamStartedAt] = await Promise.all([
             env.RD_KV.get("last_download_id"),
+            env.RD_KV.get("last_download_generated"),
             env.RD_KV.get("stream_started_at"),
           ]);
 
-          if (latest.id !== storedId) {
-            // New download link detected — a stream just started
+          const latestGenerated = String(latest.generated);
+          const isNewLink = latest.id !== storedId;
+          const isReOpened = latest.id === storedId && latestGenerated !== storedGenerated;
+
+          if (isNewLink || isReOpened) {
+            // New link or same link re-opened (RD reused the ID but updated timestamp)
             await Promise.all([
               env.RD_KV.put("last_download_id", String(latest.id)),
+              env.RD_KV.put("last_download_generated", latestGenerated),
               env.RD_KV.put("stream_started_at", String(Date.now())),
             ]);
             downloadActive = true;
           } else if (streamStartedAt) {
-            // Same link as before — check if within 4-hour window
+            // Same link, same timestamp — check if within 4-hour window
             const elapsed = Date.now() - parseInt(streamStartedAt);
             downloadActive = elapsed < 4 * 60 * 60 * 1000;
           }
