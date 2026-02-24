@@ -60,19 +60,26 @@
       box-shadow: 0 0 40px rgba(146, 64, 14, 0.4);
     }
 
-    #refresh-btn {
+    .btn {
       padding: 12px 28px;
       border: none;
       border-radius: 12px;
-      background: #1e293b;
       color: white;
       font-size: 1rem;
       cursor: pointer;
       transition: transform 0.1s, background 0.2s;
     }
 
+    #refresh-btn { background: #1e293b; }
     #refresh-btn:hover { background: #334155; }
-    #refresh-btn:active { transform: scale(0.95); }
+
+    #mark-free-btn {
+      background: #15803d;
+      display: none;
+    }
+    #mark-free-btn:hover { background: #16a34a; }
+
+    .btn:active { transform: scale(0.95); }
 
     #last-updated {
       font-size: 0.8rem;
@@ -84,7 +91,8 @@
 
   <h1>Real-Debrid</h1>
   <div id="indicator">...</div>
-  <button id="refresh-btn" onclick="checkStatus()">Refresh</button>
+  <button id="refresh-btn" class="btn" onclick="checkStatus()">Refresh</button>
+  <button id="mark-free-btn" class="btn" onclick="markFree()">Mark as Free</button>
   <span id="last-updated"></span>
 
   <!-- Inline base64 beep so it works without a network dependency -->
@@ -117,6 +125,9 @@
         indicator.className = active ? "busy" : "free";
         indicator.textContent = active ? "IN USE" : "FREE";
 
+        // Show "Mark as Free" button only when IN USE
+        document.getElementById("mark-free-btn").style.display = active ? "block" : "none";
+
         // Sound alert when status transitions from busy → free
         if (lastState === true && !active) {
           document.getElementById("alertSound").play().catch(() => {});
@@ -129,6 +140,19 @@
         indicator.className = "error";
         indicator.textContent = "ERROR";
         lastUpdated.textContent = "Failed to reach worker";
+      }
+    }
+
+    async function markFree() {
+      const btn = document.getElementById("mark-free-btn");
+      btn.textContent = "Clearing...";
+      btn.disabled = true;
+      try {
+        await fetch(WORKER_URL, { method: "POST" });
+        await checkStatus();
+      } finally {
+        btn.textContent = "Mark as Free";
+        btn.disabled = false;
       }
     }
 

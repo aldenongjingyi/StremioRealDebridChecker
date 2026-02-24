@@ -22,12 +22,22 @@ export default {
 
     const corsHeaders = {
       "Access-Control-Allow-Origin": origin ?? allowedOrigins[0],
-      "Access-Control-Allow-Methods": "GET",
+      "Access-Control-Allow-Methods": "GET, POST",
+      "Access-Control-Allow-Headers": "Content-Type",
       "Content-Type": "application/json",
     };
 
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: corsHeaders });
+    }
+
+    // POST /  →  manually mark as free by clearing KV stream state
+    if (request.method === "POST" && env.RD_KV) {
+      await Promise.all([
+        env.RD_KV.delete("stream_started_at"),
+        env.RD_KV.delete("last_download_id"),
+      ]);
+      return new Response(JSON.stringify({ cleared: true }), { headers: corsHeaders });
     }
 
     if (!env.RD_TOKEN) {
@@ -41,35 +51,41 @@ export default {
       const headers = { Authorization: `Bearer ${env.RD_TOKEN}` };
       const base = "https://api.real-debrid.com/rest/1.0";
 
-      // Fetch traffic and active torrents in parallel
-      const [trafficRes, torrentRes] = await Promise.all([
-        fetch(`${base}/traffic`, { headers }),
+      // Fetch downloads and active torrents in parallel
+      const [dlRes, torrentRes] = await Promise.all([
+        fetch(`${base}/downloads`, { headers }),
         fetch(`${base}/torrents`, { headers }),
       ]);
 
-      // --- Signal 1: Traffic delta ---
-      // Compare current total bytes transferred against the last stored value.
-      // If bytes increased by more than 500 KB in one poll interval, someone is streaming.
-      let trafficActive = false;
+      // --- Signal 1: New download link detected ---
+      // When Stremio starts a stream, RD generates a download link.
+      // We store the latest link ID in KV. If a new one appears, record the time.
+      // Show IN USE for 4 hours from when we first detected the stream.
+      // This means the clock resets each time a new episode/file is opened.
+      let downloadActive = false;
 
-      if (trafficRes.ok && env.RD_KV) {
-        const traffic = await trafficRes.json();
+      if (dlRes.ok && env.RD_KV) {
+        const downloads = await dlRes.json();
+        const latest = downloads[0];
 
-        // Sum bytes across all hosters for today
-        const currentBytes = Object.values(traffic).reduce(
-          (sum, hoster) => sum + (hoster.bytes ?? 0),
-          0
-        );
+        if (latest) {
+          const [storedId, streamStartedAt] = await Promise.all([
+            env.RD_KV.get("last_download_id"),
+            env.RD_KV.get("stream_started_at"),
+          ]);
 
-        const stored = await env.RD_KV.get("last_bytes");
-        const lastBytes = stored ? parseInt(stored) : null;
-
-        // Always update the stored value for next poll
-        await env.RD_KV.put("last_bytes", currentBytes.toString());
-
-        if (lastBytes !== null) {
-          const delta = currentBytes - lastBytes;
-          trafficActive = delta > 500_000; // 500 KB threshold filters out noise
+          if (latest.id !== storedId) {
+            // New download link detected — a stream just started
+            await Promise.all([
+              env.RD_KV.put("last_download_id", String(latest.id)),
+              env.RD_KV.put("stream_started_at", String(Date.now())),
+            ]);
+            downloadActive = true;
+          } else if (streamStartedAt) {
+            // Same link as before — check if within 4-hour window
+            const elapsed = Date.now() - parseInt(streamStartedAt);
+            downloadActive = elapsed < 4 * 60 * 60 * 1000;
+          }
         }
       }
 
@@ -83,8 +99,30 @@ export default {
         torrentActive = torrents.some(item => activeStatuses.includes(item.status));
       }
 
+      const url = new URL(request.url);
+      if (url.searchParams.has("debug")) {
+        const [storedId, streamStartedAt] = await Promise.all([
+          env.RD_KV?.get("last_download_id"),
+          env.RD_KV?.get("stream_started_at"),
+        ]);
+        const elapsed = streamStartedAt
+          ? Math.round((Date.now() - parseInt(streamStartedAt)) / 1000 / 60)
+          : null;
+        return new Response(
+          JSON.stringify({
+            active: downloadActive || torrentActive,
+            downloadActive,
+            torrentActive,
+            kvBound: !!env.RD_KV,
+            lastDownloadId: storedId ?? "not set",
+            streamStartedMinutesAgo: elapsed ?? "not set",
+          }, null, 2),
+          { headers: corsHeaders }
+        );
+      }
+
       return new Response(
-        JSON.stringify({ active: trafficActive || torrentActive }),
+        JSON.stringify({ active: downloadActive || torrentActive }),
         { headers: corsHeaders }
       );
 
