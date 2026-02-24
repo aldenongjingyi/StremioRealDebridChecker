@@ -31,12 +31,11 @@ export default {
       return new Response(null, { headers: corsHeaders });
     }
 
-    // POST /  →  manually mark as free by clearing KV stream state
+    // POST /  →  manually mark as free by clearing the stream timer.
+    // We keep last_download_id so the next poll doesn't mistake the same
+    // download link for a new stream and immediately flip back to IN USE.
     if (request.method === "POST" && env.RD_KV) {
-      await Promise.all([
-        env.RD_KV.delete("stream_started_at"),
-        env.RD_KV.delete("last_download_id"),
-      ]);
+      await env.RD_KV.delete("stream_started_at");
       return new Response(JSON.stringify({ cleared: true }), { headers: corsHeaders });
     }
 
