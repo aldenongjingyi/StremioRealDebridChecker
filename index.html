@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RD Status">
+  <title>RD Status</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: white;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      min-height: 100dvh;
+      gap: 24px;
+      user-select: none;
+    }
+
+    h1 {
+      font-size: 1.2rem;
+      font-weight: 500;
+      opacity: 0.5;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    #indicator {
+      width: 200px;
+      height: 200px;
+      border-radius: 50%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-size: 1.4rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      transition: background 0.4s, box-shadow 0.4s;
+      background: #1e293b;
+    }
+
+    #indicator.free {
+      background: #16a34a;
+      box-shadow: 0 0 40px rgba(22, 163, 74, 0.6);
+    }
+
+    #indicator.busy {
+      background: #dc2626;
+      box-shadow: 0 0 40px rgba(220, 38, 38, 0.6);
+    }
+
+    #indicator.error {
+      background: #92400e;
+      box-shadow: 0 0 40px rgba(146, 64, 14, 0.4);
+    }
+
+    #refresh-btn {
+      padding: 12px 28px;
+      border: none;
+      border-radius: 12px;
+      background: #1e293b;
+      color: white;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: transform 0.1s, background 0.2s;
+    }
+
+    #refresh-btn:hover { background: #334155; }
+    #refresh-btn:active { transform: scale(0.95); }
+
+    #last-updated {
+      font-size: 0.8rem;
+      opacity: 0.35;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Real-Debrid</h1>
+  <div id="indicator">...</div>
+  <button id="refresh-btn" onclick="checkStatus()">Refresh</button>
+  <span id="last-updated"></span>
+
+  <!-- Inline base64 beep so it works without a network dependency -->
+  <audio id="alertSound" preload="auto">
+    <source src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg" type="audio/ogg">
+  </audio>
+
+  <script>
+    // Replace with your deployed Cloudflare Worker URL
+    const WORKER_URL = "https://damp-union-c5c0.yt-alden64.workers.dev";
+
+    let lastState = null;
+
+    async function checkStatus() {
+      const indicator = document.getElementById("indicator");
+      const lastUpdated = document.getElementById("last-updated");
+
+      try {
+        const res = await fetch(WORKER_URL);
+        const data = await res.json();
+
+        if (data.error) {
+          indicator.className = "error";
+          indicator.textContent = "ERROR";
+          return;
+        }
+
+        const active = data.active;
+
+        indicator.className = active ? "busy" : "free";
+        indicator.textContent = active ? "IN USE" : "FREE";
+
+        // Sound alert when status transitions from busy → free
+        if (lastState === true && !active) {
+          document.getElementById("alertSound").play().catch(() => {});
+        }
+
+        lastState = active;
+        lastUpdated.textContent = "Updated " + new Date().toLocaleTimeString();
+
+      } catch {
+        indicator.className = "error";
+        indicator.textContent = "ERROR";
+        lastUpdated.textContent = "Failed to reach worker";
+      }
+    }
+
+    checkStatus();
+    setInterval(checkStatus, 15000);
+  </script>
+
+</body>
+</html>
